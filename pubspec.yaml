@@ -1,0 +1,21 @@
+name: world_cities_geo
+description: >
+  Country > State/Province > City geographic dataset covering 223 countries,
+  ~4,280 states/provinces and ~153,000 cities, each with coordinates, Qibla
+  bearing, elevation, population and timezone. Pure Dart, no Flutter
+  dependency required.
+version: 0.1.0
+homepage: https://github.com/syedmohdbarzgar/world_cities_geo
+repository: https://github.com/syedmohdbarzgar/world_cities_geo
+issue_tracker: https://github.com/syedmohdbarzgar/world_cities_geo/issues
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  # No dependencies beyond the Dart SDK - this package is intentionally
+  # dependency-free so it can be used in any Dart or Flutter project.
+
+dev_dependencies:
+  lints: ^4.0.0
+  test: ^1.25.0
