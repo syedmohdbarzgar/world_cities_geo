@@ -12,10 +12,11 @@ void main() {
   late WorldCitiesRepository repo;
 
   setUp(() {
-    repo = WorldCitiesRepository(FileSystemDataLoader(dataDirectory: dataDir));
+    repo =
+        WorldCitiesRepository(FileSystemDataLoader(dataDirectory: dataDir));
   });
 
-  test('index loads and contains Iran', () async {
+  test('global index loads and contains Iran', () async {
     final list = await repo.countries();
     expect(list, isNotEmpty);
     final iran = list.firstWhere((c) => c.iso2 == 'IR');
@@ -23,19 +24,62 @@ void main() {
     expect(iran.citiesCount, greaterThan(1000));
   });
 
-  test('loads full Iran country data with Tabriz', () async {
-    final iran = await repo.country('IR');
-    expect(iran.iso2, 'IR');
-    final allCities = iran.allCities;
-    final tabriz = allCities.firstWhere((c) => c.name == 'Tabriz');
+  test('states() is lightweight - no cities loaded', () async {
+    final states = await repo.states('IR');
+    expect(states, isNotEmpty);
+    final alborz = states.firstWhere((s) => s.name == 'Alborz');
+    expect(alborz.citiesCount, greaterThan(0));
+    expect(alborz.bbox, isNotNull);
+  });
+
+  test('state() loads exactly one province\'s cities', () async {
+    final states = await repo.states('IR');
+    final alborz = states.firstWhere((s) => s.name == 'Alborz');
+    final loaded = await repo.state('IR', alborz.key);
+    expect(loaded.cities.length, alborz.citiesCount);
+    expect(loaded.cities.any((c) => c.name == 'Karaj'), isTrue);
+  });
+
+  test('cities(stateName:) only touches the requested state', () async {
+    final cities = await repo.cities('IR', stateName: 'East Azerbaijan');
+    expect(cities, isNotEmpty);
+    final tabriz = cities.firstWhere((c) => c.name == 'Tabriz');
     expect(tabriz.nativeName, 'تبریز');
     expect(tabriz.location.lat, closeTo(38.08, 0.5));
     expect(tabriz.qiblaRotation, greaterThanOrEqualTo(0));
     expect(tabriz.qiblaRotation, lessThan(360));
   });
 
+  test('country() aggregates every state and matches the index counts',
+      () async {
+    final idx = await repo.countryIndex('IR');
+    final iran = await repo.country('IR');
+    expect(iran.iso2, 'IR');
+    expect(iran.states.length, idx.states.length);
+    final expectedCities =
+        idx.states.fold<int>(0, (sum, s) => sum + s.citiesCount);
+    expect(iran.allCities.length, expectedCities);
+  });
+
+  test('searchCities finds a Persian-script query', () async {
+    final results = await repo.searchCities('IR', 'تبریز');
+    expect(results, isNotEmpty);
+    expect(results.any((c) => c.name == 'Tabriz'), isTrue);
+  });
+
+  test('findNearestCity returns a plausible match near Tehran', () async {
+    final nearest = await repo.findNearestCity('IR', 35.7, 51.4);
+    expect(nearest, isNotNull);
+    final d = haversineDistanceKm(
+      35.7,
+      51.4,
+      nearest!.location.lat,
+      nearest.location.lng,
+    );
+    expect(d, lessThan(50));
+  });
+
   test('qibla bearing formula matches known reference direction', () {
-    // Mecca itself: bearing is undefined/0 by convention when very close.
     final meccaBearing = repo.qiblaForCoordinate(21.4225, 39.8262);
     expect(meccaBearing, isA<double>());
 
@@ -50,18 +94,68 @@ void main() {
     expect(d, inInclusiveRange(700, 800));
   });
 
-  test('every country JSON file is valid and internally consistent', () async {
-    final dir = Directory('$dataDir/countries');
-    final files = dir.listSync().whereType<File>().toList();
-    expect(files.length, greaterThan(200));
+  test('BundledDataExtractor extracts data.zip and matches the loose files',
+      () async {
+    final zipBytes = await File('$dataDir/../data.zip').readAsBytes();
+    final tempDir = await Directory.systemTemp.createTemp('wcg_extract_test');
+    addTearDown(() => tempDir.delete(recursive: true));
 
-    for (final file in files.take(15)) {
-      // Spot-check a subset (full 223-file scan is done in the build
-      // pipeline; here we just confirm the shipped JSON parses cleanly).
-      final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      final country = Country.fromJson(raw);
-      expect(country.iso2, isNotEmpty);
-      for (final state in country.states) {
+    final extractedPath = await BundledDataExtractor.ensureExtracted(
+      archiveBytes: zipBytes,
+      targetDirectory: tempDir.path,
+    );
+    expect(extractedPath, tempDir.path);
+
+    final extractedRepo = WorldCitiesRepository(
+      FileSystemDataLoader(dataDirectory: extractedPath),
+    );
+    final direct = WorldCitiesRepository(
+      FileSystemDataLoader(dataDirectory: dataDir),
+    );
+
+    final fromExtracted = await extractedRepo.cities('IR', stateName: 'Alborz');
+    final fromLoose = await direct.cities('IR', stateName: 'Alborz');
+    expect(fromExtracted.map((c) => c.name).toList(),
+        fromLoose.map((c) => c.name).toList());
+
+    // Calling again should be a fast no-op (same dataset version) rather
+    // than re-extracting - just confirm it still returns cleanly and the
+    // data is still there and correct.
+    final secondCall = await BundledDataExtractor.ensureExtracted(
+      archiveBytes: zipBytes,
+      targetDirectory: tempDir.path,
+    );
+    expect(secondCall, tempDir.path);
+    expect((await extractedRepo.cities('IR', stateName: 'Alborz')).length,
+        fromLoose.length);
+  });
+
+  test(
+      'shipped country/state folder structure is valid and internally '
+      'consistent', () async {
+    final countriesDir = Directory('$dataDir/countries');
+    final countryDirs = countriesDir
+        .listSync()
+        .whereType<Directory>()
+        .toList();
+    expect(countryDirs.length, greaterThan(200));
+
+    // Spot-check a subset (the full 223-country / 4279-state scan is done
+    // by tool/validate_data.py in the build pipeline); here we just
+    // confirm the shipped JSON parses cleanly through the real models.
+    for (final dir in countryDirs.take(10)) {
+      final indexFile = File('${dir.path}/index.json');
+      final idx = CountryIndex.fromJson(
+        jsonDecode(await indexFile.readAsString()) as Map<String, dynamic>,
+      );
+      expect(idx.iso2, isNotEmpty);
+
+      for (final stateEntry in idx.states.take(3)) {
+        final stateFile = File('${dir.path}/states/${stateEntry.key}.json');
+        final state = StateProvince.fromJson(
+          jsonDecode(await stateFile.readAsString()) as Map<String, dynamic>,
+        );
+        expect(state.cities.length, stateEntry.citiesCount);
         for (final city in state.cities) {
           expect(city.qiblaRotation, inInclusiveRange(0, 360));
           if (city.elevation != null) {

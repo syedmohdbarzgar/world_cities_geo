@@ -185,6 +185,161 @@ class Country {
   String toString() => 'Country($name, ${states.length} states)';
 }
 
+/// Rough bounding box covering every city within one state/province.
+/// Shipped as part of a [StateIndexEntry] so operations like
+/// `WorldCitiesRepository.findNearestCity` can skip loading states that
+/// can't possibly contain a closer match, without needing to load the
+/// state's cities first.
+class GeoBoundingBox {
+  final double minLat;
+  final double maxLat;
+  final double minLng;
+  final double maxLng;
+
+  const GeoBoundingBox({
+    required this.minLat,
+    required this.maxLat,
+    required this.minLng,
+    required this.maxLng,
+  });
+
+  factory GeoBoundingBox.fromJson(Map<String, dynamic> json) =>
+      GeoBoundingBox(
+        minLat: (json['min_lat'] as num).toDouble(),
+        maxLat: (json['max_lat'] as num).toDouble(),
+        minLng: (json['min_lng'] as num).toDouble(),
+        maxLng: (json['max_lng'] as num).toDouble(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'min_lat': minLat,
+        'max_lat': maxLat,
+        'min_lng': minLng,
+        'max_lng': maxLng,
+      };
+}
+
+/// Lightweight summary of one state/province within a [CountryIndex].
+/// Does NOT include the list of cities - use [key] with
+/// `WorldCitiesRepository.state` (or `WorldCitiesDataLoader.loadState`) to
+/// load those on demand, one small file at a time.
+class StateIndexEntry {
+  /// Storage key for this state. Stable, but treat as opaque - it's
+  /// usually the state [id] as a string, or `"_none"` for cities that
+  /// aren't assigned to any state/province.
+  final String key;
+
+  final int? id;
+  final String? name;
+  final String? nativeName;
+  final int citiesCount;
+
+  /// Bounding box of every city in this state, if it has any (it always
+  /// will, in the shipped dataset). Used for fast nearest-city pruning.
+  final GeoBoundingBox? bbox;
+
+  const StateIndexEntry({
+    required this.key,
+    required this.citiesCount,
+    this.id,
+    this.name,
+    this.nativeName,
+    this.bbox,
+  });
+
+  factory StateIndexEntry.fromJson(Map<String, dynamic> json) =>
+      StateIndexEntry(
+        key: json['key'] as String,
+        id: json['id'] as int?,
+        name: json['name'] as String?,
+        nativeName: json['native_name'] as String?,
+        citiesCount: json['cities_count'] as int,
+        bbox: json['bbox'] == null
+            ? null
+            : GeoBoundingBox.fromJson(json['bbox'] as Map<String, dynamic>),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'key': key,
+        'id': id,
+        'name': name,
+        'native_name': nativeName,
+        'cities_count': citiesCount,
+        if (bbox != null) 'bbox': bbox!.toJson(),
+      };
+
+  @override
+  String toString() => 'StateIndexEntry($name, $citiesCount cities)';
+}
+
+/// Lightweight metadata for a country: everything [Country] has EXCEPT the
+/// actual city lists, which are loaded per-state on demand via
+/// `WorldCitiesRepository.states` + `WorldCitiesRepository.state`.
+/// Returned by `WorldCitiesRepository.countryIndex` - cheap to load (a few
+/// KB, even for a country with dozens of states), unlike loading every
+/// city.
+class CountryIndex {
+  final int id;
+  final String iso2;
+  final String iso3;
+  final String name;
+  final String? nativeName;
+  final String? nameFa;
+  final String? capital;
+  final String? region;
+  final String? subregion;
+  final String? emoji;
+
+  final List<StateIndexEntry> states;
+
+  const CountryIndex({
+    required this.id,
+    required this.iso2,
+    required this.iso3,
+    required this.name,
+    required this.states,
+    this.nativeName,
+    this.nameFa,
+    this.capital,
+    this.region,
+    this.subregion,
+    this.emoji,
+  });
+
+  factory CountryIndex.fromJson(Map<String, dynamic> json) => CountryIndex(
+        id: json['id'] as int,
+        iso2: json['iso2'] as String,
+        iso3: json['iso3'] as String,
+        name: json['name'] as String,
+        nativeName: json['native_name'] as String?,
+        nameFa: json['name_fa'] as String?,
+        capital: json['capital'] as String?,
+        region: json['region'] as String?,
+        subregion: json['subregion'] as String?,
+        emoji: json['emoji'] as String?,
+        states: (json['states'] as List<dynamic>)
+            .map((e) => StateIndexEntry.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'iso2': iso2,
+        'iso3': iso3,
+        'name': name,
+        'native_name': nativeName,
+        'name_fa': nameFa,
+        'capital': capital,
+        'region': region,
+        'subregion': subregion,
+        'emoji': emoji,
+        'states': states.map((s) => s.toJson()).toList(),
+      };
+
+  @override
+  String toString() => 'CountryIndex($name, ${states.length} states)';
+}
+
 /// Lightweight summary entry from the global index (no cities loaded).
 class CountryIndexEntry {
   final String iso2;

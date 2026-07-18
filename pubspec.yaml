@@ -15,7 +15,8 @@ environment:
 dependencies:
   # No dependencies beyond the Dart SDK - this package is intentionally
   # dependency-free so it can be used in any Dart or Flutter project.
+  archive: ^4.0.9
 
 dev_dependencies:
-  lints: ^4.0.0
+  lints: ^6.1.0
   test: ^1.25.0

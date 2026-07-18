@@ -114,8 +114,27 @@ for c in cities_raw:
 
 print('elevation matched:', matched, 'unmatched:', unmatched)
 
-# ---------- Assemble final per-country structures ----------
-os.makedirs('out/data', exist_ok=True)
+# ---------- Assemble final per-country / per-state structures ----------
+# Data is shipped pre-partitioned: one small index.json per country (meta
+# + per-state summary, no cities) plus one small file per state under
+# states/{key}.json (that state's cities only). This lets the Dart
+# repository load a single province without ever parsing a whole
+# country's worth of cities. See lib/src/repository.dart.
+OUT_ROOT = 'out/data'
+os.makedirs(OUT_ROOT, exist_ok=True)
+
+def state_key(state_id):
+    return str(state_id) if state_id is not None else '_none'
+
+def bbox_of(cities):
+    lats = [c['location']['lat'] for c in cities]
+    lngs = [c['location']['lng'] for c in cities]
+    return {
+        'min_lat': round(min(lats), 5),
+        'max_lat': round(max(lats), 5),
+        'min_lng': round(min(lngs), 5),
+        'max_lng': round(max(lngs), 5),
+    }
 
 country_index = []
 total_cities_out = 0
@@ -125,21 +144,44 @@ for cc, states_dict in data_by_country.items():
     country_meta = countries_by_iso2.get(cc)
     if not country_meta:
         continue
-    states_list = []
+
+    country_dir = os.path.join(OUT_ROOT, 'countries', cc)
+    states_dir = os.path.join(country_dir, 'states')
+    os.makedirs(states_dir, exist_ok=True)
+
+    state_summaries = []
     for state_id, cities in states_dict.items():
         state_meta = states_by_id.get(state_id) if state_id else None
         cities_sorted = sorted(cities, key=lambda x: x['name'])
-        states_list.append({
+        name = state_meta['name'] if state_meta else None
+        native_name = (state_meta.get('native') if state_meta else None) or None
+        key = state_key(state_id)
+
+        with open(os.path.join(states_dir, f'{key}.json'), 'w', encoding='utf-8') as f:
+            json.dump({
+                'id': state_id,
+                'name': name,
+                'native_name': native_name,
+                'cities': cities_sorted,
+            }, f, ensure_ascii=False, separators=(',', ':'))
+
+        summary = {
+            'key': key,
             'id': state_id,
-            'name': state_meta['name'] if state_meta else None,
-            'native_name': (state_meta.get('native') if state_meta else None) or None,
-            'cities': cities_sorted,
-        })
+            'name': name,
+            'native_name': native_name,
+            'cities_count': len(cities_sorted),
+        }
+        if cities_sorted:
+            summary['bbox'] = bbox_of(cities_sorted)
+        state_summaries.append(summary)
+
         total_states_out += 1
         total_cities_out += len(cities_sorted)
-    states_list.sort(key=lambda s: (s['name'] is None, s['name'] or ''))
 
-    country_obj = {
+    state_summaries.sort(key=lambda s: (s['name'] is None, s['name'] or ''))
+
+    country_index_obj = {
         'id': country_meta['id'],
         'iso2': country_meta['iso2'],
         'iso3': country_meta['iso3'],
@@ -150,10 +192,10 @@ for cc, states_dict in data_by_country.items():
         'region': country_meta.get('region'),
         'subregion': country_meta.get('subregion'),
         'emoji': country_meta.get('emoji'),
-        'states': states_list,
+        'states': state_summaries,
     }
-    with open(f'out/data/{cc}.json', 'w', encoding='utf-8') as f:
-        json.dump(country_obj, f, ensure_ascii=False, separators=(',', ':'))
+    with open(os.path.join(country_dir, 'index.json'), 'w', encoding='utf-8') as f:
+        json.dump(country_index_obj, f, ensure_ascii=False, separators=(',', ':'))
 
     country_index.append({
         'iso2': country_meta['iso2'],
@@ -163,12 +205,12 @@ for cc, states_dict in data_by_country.items():
         'name_fa': (country_meta.get('translations') or {}).get('fa'),
         'region': country_meta.get('region'),
         'emoji': country_meta.get('emoji'),
-        'states_count': len(states_list),
-        'cities_count': sum(len(s['cities']) for s in states_list),
+        'states_count': len(state_summaries),
+        'cities_count': sum(s['cities_count'] for s in state_summaries),
     })
 
 country_index.sort(key=lambda x: x['iso2'])
-with open('out/data/_index.json', 'w', encoding='utf-8') as f:
+with open(os.path.join(OUT_ROOT, 'index.json'), 'w', encoding='utf-8') as f:
     json.dump(country_index, f, ensure_ascii=False, separators=(',', ':'))
 
 print('countries written:', len(country_index))
@@ -176,5 +218,8 @@ print('total states:', total_states_out)
 print('total cities:', total_cities_out)
 
 # total size
-total_size = sum(os.path.getsize(os.path.join('out/data', fn)) for fn in os.listdir('out/data'))
+total_size = 0
+for root, _dirs, files in os.walk(OUT_ROOT):
+    for fn in files:
+        total_size += os.path.getsize(os.path.join(root, fn))
 print('total data size (MB):', round(total_size/1024/1024, 2))

@@ -6,7 +6,9 @@
     {
       "name": "world_cities_geo",
       "version": "0.1.0",
-      "dependencies": [],
+      "dependencies": [
+        "archive"
+      ],
       "devDependencies": [
         "lints",
         "test"
@@ -45,8 +47,16 @@
     },
     {
       "name": "lints",
-      "version": "4.0.0",
+      "version": "6.1.0",
       "dependencies": []
+    },
+    {
+      "name": "archive",
+      "version": "4.0.9",
+      "dependencies": [
+        "path",
+        "posix"
+      ]
     },
     {
       "name": "yaml",
@@ -441,6 +451,20 @@
         "meta",
         "path"
       ]
+    },
+    {
+      "name": "posix",
+      "version": "6.5.0",
+      "dependencies": [
+        "ffi",
+        "meta",
+        "path"
+      ]
+    },
+    {
+      "name": "ffi",
+      "version": "2.2.0",
+      "dependencies": []
     }
   ],
   "configVersion": 1

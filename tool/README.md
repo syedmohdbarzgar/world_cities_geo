@@ -14,13 +14,38 @@ gunzip json-cities.json.gz
 # ۲) دیتاست ارتفاع (joelacus) را دانلود کنید:
 curl -sL -o cities_full.json "https://raw.githubusercontent.com/joelacus/world-cities/main/world_cities_(including_all_states_counties_elevations).json"
 
-# ۳) اسکریپت را اجرا کنید (خروجی در ./out/data می‌رود):
+# ۳) اسکریپت را اجرا کنید (خروجی مستقیماً به‌صورت پارتیشن‌بندی‌شده در ./out/data می‌رود):
 python3 build_data.py
 
-# ۴) خروجی را در assets/data کپی کنید:
-cp out/data/_index.json ../assets/data/index.json
-cp out/data/*.json ../assets/data/countries/
+# خروجی از قبل به شکل نهایی است - فقط آن را جایگزین assets/data کنید:
+rm -rf ../assets/data
+cp -r out/data ../assets/data
+
+# ۴) اعتبارسنجی ساختار در برابر مدل‌های Dart:
+cd .. && python3 tool/validate_data.py
+
+# ۵) (اختیاری، برای اپ‌های Flutter که می‌خواهند حجم APK را کم نگه دارند)
+#    ساخت assets/data.zip از assets/data - جزئیات در README اصلی، بخش
+#    «استفاده در Flutter - روش ۲»:
+python3 tool/pack_data_zip.py
 ```
+
+## ساختار خروجی
+
+`build_data.py` دیگر یک فایل تخت به ازای هر کشور تولید نمی‌کند (که خواندن هر استان را کند می‌کرد، چون کل کشور باید پارس می‌شد). به‌جای آن، از ابتدا داده را پارتیشن‌بندی‌شده می‌نویسد:
+
+```
+assets/data/
+  index.json                       ← فهرست سبک همه کشورها
+  countries/
+    IR/
+      index.json                   ← متادیتای کشور + خلاصه هر استان (بدون شهرها)
+      states/
+        3929.json                  ← فقط شهرهای همان یک استان
+        ...
+```
+
+اگر می‌خواهید داده‌های تخت قدیمی (یک فایل به ازای هر کشور) را به همین ساختار تبدیل کنید بدون این‌که کل پایپ‌لاین بالا (دانلود منابع خام + تطبیق ارتفاع) را دوباره اجرا کنید، از `tool/resplit_by_state.py` استفاده کنید.
 
 ## کشورهای بدون داده‌ی شهر در منبع dr5hn
 
